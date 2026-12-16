@@ -74,7 +74,7 @@ async function connect(){
   status('Choose your watch in the list…');
   const U = n => '0000' + n.toString(16) + '-0000-1000-8000-00805f9b34fb';
   const dev = await navigator.bluetooth.requestDevice({
-    filters: [{namePrefix: 'Aolon'}, {services: [U(0x56ff)]}, {services: [U(0x55ff)]}],
+    filters: [{namePrefix: 'Aolon'}, {namePrefix: 'Mars'}, {services: [U(0x5555)]}, {services: [U(0x56ff)]}, {services: [U(0x55ff)]}],
     optionalServices: [U(0x56ff), U(0x55ff)]});
   status('Connecting to ' + (dev.name || 'watch') + '…');
   let gatt;
