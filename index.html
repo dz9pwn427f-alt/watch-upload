@@ -74,7 +74,12 @@ async function connect(){
   status('Choose your watch in the list…');
   const dev = await navigator.bluetooth.requestDevice({acceptAllDevices: true, optionalServices: [SVC]});
   status('Connecting to ' + (dev.name || 'watch') + '…');
-  const gatt = await dev.gatt.connect();
+  let gatt;
+  for (let i = 1; i <= 5; i++) {
+    try { gatt = await dev.gatt.connect(); break; }
+    catch (e) { log('connect try ' + i + ' failed: ' + e.message); if (i === 5) throw e; await sleep(1500); }
+  }
+  dev.addEventListener('gattserverdisconnected', () => log('!! watch disconnected'));
   const svc = await gatt.getPrimaryService(SVC);
   wr = await svc.getCharacteristic(WR);
   const nt = await svc.getCharacteristic(NT);
