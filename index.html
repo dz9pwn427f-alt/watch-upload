@@ -11,6 +11,8 @@
  #bar{height:22px;background:#333;border-radius:11px;overflow:hidden;margin:12px 0}
  #fill{height:100%;width:0;background:#d4b06a;transition:width .2s}
  #status{font-size:20px;font-weight:600;margin:8px 0}
+ #faces button{font-size:15px;padding:8px;margin:4px 0;background:#633}
+ #faces div{margin:8px 0;font-size:15px}
  #log{font:12px ui-monospace,Menlo,monospace;white-space:pre-wrap;background:#000;padding:8px;border-radius:8px;max-height:40vh;overflow:auto;color:#9c9}
  .n{color:#999;font-size:14px}
 </style></head><body>
@@ -29,6 +31,8 @@
 <input type="file" id="file" accept=".bin,application/octet-stream" style="display:none">
 <button id="go">2. Connect and upload</button>
 <button id="apply" disabled>3. Show this face now</button>
+<button id="list">4. List faces on the watch</button>
+<div id="faces"></div>
 <div id="status">Ready</div>
 <div id="bar"><div id="fill"></div></div>
 <div id="log"></div>
@@ -75,7 +79,9 @@ async function getFace(){
   return new Uint8Array(await f.arrayBuffer());
 }
 
+let dev0=null;
 async function connect(){
+  if (dev0 && dev0.gatt.connected && wr) return 244;
   status('Choose your watch in the list…');
   const U = n => '0000' + n.toString(16) + '-0000-1000-8000-00805f9b34fb';
   const dev = await navigator.bluetooth.requestDevice({
@@ -87,6 +93,7 @@ async function connect(){
     try { gatt = await dev.gatt.connect(); break; }
     catch (e) { log('connect try ' + i + ' failed: ' + e.message); if (i === 5) throw e; await sleep(1500); }
   }
+  dev0 = dev;
   dev.addEventListener('gattserverdisconnected', () => log('!! watch disconnected'));
   const svc = await gatt.getPrimaryService(U(0x56ff));
   wr = await svc.getCharacteristic(U(0x34f1));
@@ -183,6 +190,46 @@ async function apply(){
   try { const v = await r; status('Watch answered: ' + hex(v.slice(4))); } catch(e) { status(e.message); }
 }
 
+
+async function listFaces(){
+  $('list').disabled = true; $('faces').innerHTML = '';
+  try {
+    await connect();
+    let buf = [];
+    const done = new Promise((res, rej) => {
+      const w = {test: v => { if (v[0]===1 && v[1]===0xe3 && v[2]===0xaa && v[3]===0x0b) { if (v[4]===0xfd) return true; buf.push(...v.slice(5)); } return false; }, resolve: res};
+      waiters.push(w); setTimeout(() => rej(new Error('No reply from watch: face list')), 10000);
+    });
+    await send([1,0xe3,0xaa,0x0b]);
+    await done;
+    log('list raw: ' + hex(buf));
+    const faces = [];
+    for (let i = 1; i + 10 <= buf.length; i += 10) {
+      const id = ((buf[i]<<24)|(buf[i+1]<<16)|(buf[i+2]<<8)|buf[i+3])>>>0;
+      faces.push({id, ver: String.fromCharCode(...buf.slice(i+4,i+9)), type: buf[i+9]});
+    }
+    status(faces.length + ' faces on the watch');
+    for (const f of faces) {
+      const row = document.createElement('div');
+      row.textContent = 'Face ' + f.id + '  (version ' + f.ver + ', type ' + f.type + ') ';
+      const b = document.createElement('button'); b.textContent = 'Delete ' + f.id;
+      b.onclick = () => del(f);
+      row.appendChild(b); $('faces').appendChild(row);
+    }
+  } catch (e) { status('Stopped: ' + ((e && e.message) || String(e))); }
+  finally { $('list').disabled = false; }
+}
+async function del(f){
+  if (!confirm('Delete face ' + f.id + ' from the watch?')) return;
+  const ver = (f.ver + '     ').slice(0,5);
+  const id = f.id;
+  const pkt = [1,0xe3,0xab,5,0x0a, id>>>24&255, id>>16&255, id>>8&255, id&255, ...Array.from(ver, c => c.charCodeAt(0)), 2];
+  const r = waitFor(v => v[0]===1 && v[1]===0xe3 && v[2]===0xab && v[3]===5, 10000, 'delete');
+  await send(pkt);
+  try { const v = await r; status('Delete answer: ' + hex(v.slice(4))); } catch(e) { status(e.message); }
+  await listFaces();
+}
+$('list').onclick = listFaces;
 $('go').onclick = upload;
 $('apply').onclick = apply;
 if (!navigator.bluetooth) status('This browser has no Bluetooth. Open this page in the Bluefy app.');
