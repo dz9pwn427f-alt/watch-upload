@@ -72,7 +72,10 @@ async function getFace(){
 
 async function connect(){
   status('Choose your watch in the list…');
-  const dev = await navigator.bluetooth.requestDevice({acceptAllDevices: true, optionalServices: [SVC]});
+  const U = n => '0000' + n.toString(16) + '-0000-1000-8000-00805f9b34fb';
+  const dev = await navigator.bluetooth.requestDevice({
+    filters: [{namePrefix: 'Aolon'}, {services: [U(0x56ff)]}, {services: [U(0x55ff)]}],
+    optionalServices: [U(0x56ff), U(0x55ff)]});
   status('Connecting to ' + (dev.name || 'watch') + '…');
   let gatt;
   for (let i = 1; i <= 5; i++) {
@@ -80,9 +83,9 @@ async function connect(){
     catch (e) { log('connect try ' + i + ' failed: ' + e.message); if (i === 5) throw e; await sleep(1500); }
   }
   dev.addEventListener('gattserverdisconnected', () => log('!! watch disconnected'));
-  const svc = await gatt.getPrimaryService(SVC);
-  wr = await svc.getCharacteristic(WR);
-  const nt = await svc.getCharacteristic(NT);
+  const svc = await gatt.getPrimaryService(U(0x56ff));
+  wr = await svc.getCharacteristic(U(0x34f1));
+  const nt = await svc.getCharacteristic(U(0x34f2));
   nt.addEventListener('characteristicvaluechanged', onNotify);
   await nt.startNotifications();
   const mtu = new DataView((await wr.readValue()).buffer).getUint16(0);
@@ -148,7 +151,9 @@ async function upload(){
     status('Done. Now tap 3 to show it.');
     $('apply').disabled = false;
   } catch (e) {
-    status('Stopped: ' + e.message);
+    const msg = (e && (e.message || e.name)) || String(e);
+    log('raw error: ' + (e && e.name) + ' | ' + String(e) + ' | ' + JSON.stringify(e));
+    status('Stopped: ' + msg);
   } finally { $('go').disabled = false; }
 }
 
