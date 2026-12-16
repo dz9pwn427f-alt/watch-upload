@@ -82,8 +82,19 @@ async function getFace(){
 }
 
 let dev0=null;
+async function reattach(dev){
+  let gatt;
+  for (let i = 1; i <= 5; i++) { try { gatt = await dev.gatt.connect(); break; } catch (e) { log('connect try ' + i + ' failed: ' + e.message); if (i === 5) throw e; await sleep(1500); } }
+  const svc = await gatt.getPrimaryService('000056ff-0000-1000-8000-00805f9b34fb');
+  wr = await svc.getCharacteristic('000034f1-0000-1000-8000-00805f9b34fb');
+  const nt = await svc.getCharacteristic('000034f2-0000-1000-8000-00805f9b34fb');
+  nt.removeEventListener('characteristicvaluechanged', onNotify);
+  nt.addEventListener('characteristicvaluechanged', onNotify);
+  await nt.startNotifications();
+}
 async function connect(){
   if (dev0 && dev0.gatt.connected && wr) return 244;
+  if (dev0 && !dev0.gatt.connected) { status('Reconnecting…'); try { await reattach(dev0); return 244; } catch(e) { log('reconnect failed: ' + e.message); } }
   status('Choose your watch in the list…');
   const U = n => '0000' + n.toString(16) + '-0000-1000-8000-00805f9b34fb';
   const dev = await navigator.bluetooth.requestDevice({
@@ -226,9 +237,13 @@ async function del(f){
   const ver = (f.ver + '     ').slice(0,5);
   const id = f.id;
   const pkt = [1,0xe3,0xab,5,0x0a, id>>>24&255, id>>16&255, id>>8&255, id&255, ...Array.from(ver, c => c.charCodeAt(0)), 2];
-  const r = waitFor(v => v[0]===1 && v[1]===0xe3 && v[2]===0xab && v[3]===5, 10000, 'delete');
-  await send(pkt);
-  try { const v = await r; status('Delete answer: ' + hex(v.slice(4))); } catch(e) { status(e.message); }
+  status('Deleting ' + id + '…');
+  try {
+    await connect();
+    const r = waitFor(v => v[0]===1 && v[1]===0xe3 && v[2]===0xab && v[3]===5, 10000, 'delete');
+    await send(pkt);
+    const v = await r; log('delete answer: ' + hex(v));
+  } catch(e) { status('Delete stopped: ' + ((e && e.message) || String(e))); return; }
   await listFaces();
 }
 $('list').onclick = listFaces;
